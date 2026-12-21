@@ -120,7 +120,20 @@ describe('the bundled exercise library', () => {
   });
 });
 
-describe('the whole library still fits in one plan QR', () => {
+describe('a plan far larger than any real one still fits in one plan QR', () => {
+  /* WHAT CHANGED, 2026-12-21. This used to put the WHOLE library in one plan and
+   * require it to fit. That held at 44 exercises -- but the Tracker has 60. The
+   * generator was reading only its EXERCISES pickers and missed BALANCE_EX and
+   * CORE_EX, so 16 exercises were missing from Cadence's library (and reached a
+   * phone with no instructions). With all 60 bundled, the whole library does
+   * not fit, and it never did: the slim payload's ceiling is about 46
+   * exercises (`tools/measure-plan-capacity.mjs`).
+   *
+   * What protects an EIS is that any plan they would actually issue fits. The
+   * 20-minute session budget puts a real plan at 3-8 exercises; 30 is over three
+   * times that, and is built from the LONGEST entries, the worst case for size.
+   * The whole-library figure is still printed on every run.
+   */
   /* The invariant reversing E12 bought, asserted rather than remembered.
    *
    * Before the reversal a plan capped at 11-14 exercises and `/admin/issue`
@@ -148,7 +161,11 @@ describe('the whole library still fits in one plan QR', () => {
       return;
     }
 
-    const exercises = EXERCISE_LIBRARY.map((entry, i) => ({
+    const PLAN_SIZE = 30;
+    const longest = [...EXERCISE_LIBRARY]
+      .sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)
+      .slice(0, PLAN_SIZE);
+    const exercises = longest.map((entry, i) => ({
       source_exercise_id: entry.source_exercise_id,
       name: entry.name,
       movement_category: entry.movement_category,
@@ -182,14 +199,22 @@ describe('the whole library still fits in one plan QR', () => {
       result = await buildPlanQr(payload, { baseUrl: 'https://hma-cadence.vercel.app' });
     } catch (error) {
       throw new Error(
-        `A plan containing the whole ${exercises.length}-exercise library can no longer be `
-        + `issued (${error.code ?? error.message}). The ceiling E12's reversal removed is back. `
+        `A plan of ${exercises.length} exercises can no longer be issued `
+        + `(${error.code ?? error.message}). The ceiling E12's reversal removed is coming back. `
         + 'Run `node tools/measure-plan-capacity.mjs` to see where it now falls.',
       );
     }
 
     // Reported on every run, so the margin shrinking is visible before it bites.
-    console.log(`    whole library: ${exercises.length} exercises, ${result.planBytes} bytes, ${result.headroom} spare`);
+    console.log(`    ${exercises.length} longest exercises: ${result.planBytes} bytes, ${result.headroom} spare`);
     expect(result.headroom).toBeGreaterThan(0);
+
+    // The whole library, reported rather than required (see above).
+    const all = EXERCISE_LIBRARY.map((entry, i) => ({ ...exercises[0], source_exercise_id: entry.source_exercise_id,
+      name: entry.name, movement_category: entry.movement_category, exercise_type: entry.exercise_type,
+      default_prescription: entry.default_prescription, duration_sec: entry.duration_sec, sort_order: i }));
+    const whole = await buildPlanQr({ ...payload, exercises: all }, { baseUrl: 'https://hma-cadence.vercel.app' })
+      .then((r) => `${r.planBytes} bytes, ${r.headroom} spare`, (e) => `does not fit (${e.code ?? e.message})`);
+    console.log(`    whole library, ${all.length} exercises: ${whole}`);
   });
 });

@@ -54,17 +54,26 @@ export const CATEGORY = {
  *  drop any exercise whose text did not match its assumptions, and a library
  *  that silently held 40 of 44 exercises is worse than none -- the four missing
  *  ones would render as a name with no instructions on an employee's phone. */
-export function readObject(html, name) {
-  const start = html.indexOf(`const ${name}={`);
-  if (start === -1) throw new Error(`no ${name} object in the Tracker's index.html`);
-  const open = html.indexOf('{', start);
+export function readObject(html, name, scope = {}) {
+  return readLiteral(html, name, '{', scope);
+}
+
+/** The same for a `const NAME=[...]` array, or an object that refers to other
+ *  top-level constants: `scope` supplies them by name. */
+export function readLiteral(html, name, opener = '{', scope = {}) {
+  const closer = opener === '{' ? '}' : ']';
+  const start = html.indexOf(`const ${name}=${opener}`);
+  if (start === -1) throw new Error(`no ${name} in the Tracker's index.html`);
+  const open = html.indexOf(opener, start);
   let depth = 0;
   for (let i = open; i < html.length; i += 1) {
-    if (html[i] === '{') depth += 1;
-    else if (html[i] === '}') {
+    if (html[i] === opener) depth += 1;
+    else if (html[i] === closer) {
       depth -= 1;
-      // eslint-disable-next-line no-new-func
-      if (depth === 0) return new Function(`return ${html.slice(open, i + 1)}`)();
+      if (depth === 0) {
+        // eslint-disable-next-line no-new-func
+        return new Function(...Object.keys(scope), `return ${html.slice(open, i + 1)}`)(...Object.values(scope));
+      }
     }
   }
   throw new Error(`${name} is not brace-balanced`);
@@ -77,18 +86,30 @@ export function readObject(html, name) {
  * `prescription_override`. Those describe one person's programme, not the
  * exercise, and they are what the plan QR still carries.
  */
+/* EVERY exercise, not only the `EXERCISES` pickers (fixed 2026-12-21). The
+   Tracker also has `BALANCE_EX` and `CORE_EX`, which its `CAT_EXERCISES` folds
+   into Single Leg Dip and Trunk Rotation. Until this read `CAT_EXERCISES`, those
+   16 (Plank, Dead Bug, Single Leg Balance...) were missing here, and reached an
+   employee's phone as "No instructions for this one yet" with no picture. */
 export function readCatalogue(indexPath) {
   const html = readFileSync(indexPath, 'utf8');
-  const exercises = readObject(html, 'EXERCISES');
+  const EXERCISES = readObject(html, 'EXERCISES');
+  // The arrays CAT_EXERCISES spreads in (`...BALANCE_EX`), whatever they are.
+  const catSource = html.slice(html.indexOf('const CAT_EXERCISES={'));
+  const spread = [...catSource.slice(0, catSource.indexOf('};')).matchAll(/\.\.\.([A-Z_]+)\b/g)]
+    .map((m) => m[1]).filter((n) => n !== 'EXERCISES');
+  const scope = { EXERCISES };
+  for (const n of new Set(spread)) scope[n] = readLiteral(html, n, '[');
+  const byCategory = readObject(html, 'CAT_EXERCISES', scope);
   const types = readObject(html, 'EX_TYPE');
   const durations = readObject(html, 'EX_DURATION');
   const images = readObject(html, 'DEFAULT_IMAGES');
 
   const flat = [];
-  for (const [picker, group] of Object.entries(exercises)) {
+  for (const [picker, list] of Object.entries(byCategory)) {
     const category = CATEGORY[picker];
     if (!category) throw new Error(`unmapped Tracker picker key "${picker}"`);
-    for (const ex of group.exercises ?? []) {
+    for (const ex of list ?? []) {
       const image = images[ex.id];
       flat.push({
         source_exercise_id: ex.id,

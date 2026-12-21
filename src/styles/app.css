@@ -606,6 +606,9 @@
   color: var(--text);
   /* Read while standing, often mid-exercise, so it gets the roomiest line
      height on the screen rather than the tightest. */
+  /* One idea per line, as written in the Tracker's library (owner,
+     2026-12-21). Without this the line breaks collapse into one paragraph. */
+  white-space: pre-line;
 }
 .exercise-card__how-text.is-missing {
   color: var(--text-muted);
